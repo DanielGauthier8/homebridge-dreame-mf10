@@ -1,0 +1,165 @@
+{
+  "pluginAlias": "DreameMF10",
+  "pluginType": "platform",
+  "singular": true,
+  "headerDisplay": "Connect your **Dreame Bladeless Tower Fan MF10** (`dreame.fan.u2519`) to Apple Home via Dreamehome Cloud (HAP & optional Matter).",
+  "schema": {
+    "type": "object",
+    "required": ["username", "password"],
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "Dreame MF10"
+      },
+      "username": {
+        "title": "Dreamehome email or phone",
+        "type": "string"
+      },
+      "password": {
+        "title": "Dreamehome password",
+        "type": "string"
+      },
+      "country": {
+        "title": "Dreamehome region",
+        "type": "string",
+        "default": "us",
+        "oneOf": [
+          { "title": "United States", "enum": ["us"] },
+          { "title": "Europe", "enum": ["eu"] },
+          { "title": "China", "enum": ["cn"] },
+          { "title": "Singapore", "enum": ["sg"] },
+          { "title": "Korea", "enum": ["kr"] },
+          { "title": "Russia", "enum": ["ru"] }
+        ]
+      },
+      "scanInterval": {
+        "title": "Polling interval (seconds)",
+        "description": "Seconds between Dreamehome cloud polls.",
+        "type": "integer",
+        "default": 15,
+        "minimum": 5,
+        "maximum": 300
+      },
+      "temperatureUnit": {
+        "title": "Device temperature unit",
+        "description": "Unit reported by the fan's sensor. Auto treats values > 45 as Fahrenheit and converts to Celsius for HomeKit/Matter.",
+        "type": "string",
+        "default": "auto",
+        "oneOf": [
+          { "title": "Auto-detect (°C / °F)", "enum": ["auto"] },
+          { "title": "Celsius (°C)", "enum": ["celsius"] },
+          { "title": "Fahrenheit (°F)", "enum": ["fahrenheit"] }
+        ]
+      },
+      "enableHap": {
+        "title": "Expose through HomeKit/HAP",
+        "type": "boolean",
+        "default": true
+      },
+      "enableMatter": {
+        "title": "Expose through Matter when the bridge has Matter enabled",
+        "description": "Off by default. If you enable both HomeKit (HAP) and Matter and pair both bridges, the fan appears twice in Apple Home. Usually you want only one.",
+        "type": "boolean",
+        "default": false
+      },
+      "exposeRotationSwitch": {
+        "title": "Expose Base Rotation (270°) toggle",
+        "description": "Adds a dedicated Base Rotation switch in addition to the Fan tile's Oscillate control.",
+        "type": "boolean",
+        "default": true
+      },
+      "exposeAmbientLightSwitch": {
+        "title": "Expose Ambient Light toggle",
+        "description": "Adds a switch to toggle the MF10 ambient light on/off.",
+        "type": "boolean",
+        "default": true
+      },
+      "exposeKeyToneSwitch": {
+        "title": "Expose Key Press Tone toggle",
+        "description": "Adds a switch to turn the fan's button beep on/off.",
+        "type": "boolean",
+        "default": true
+      },
+      "exposeModeSwitches": {
+        "title": "Expose airflow mode switches (Natural, Sleep, Powerful)",
+        "description": "Adds HomeKit switches for Natural, Sleep, and Powerful airflow modes in addition to Auto/Manual.",
+        "type": "boolean",
+        "default": true
+      },
+      "exposePivotLeft": {
+        "title": "Expose Pivot: Left Blade toggle",
+        "type": "boolean",
+        "default": true
+      },
+      "exposePivotRight": {
+        "title": "Expose Pivot: Right Blade toggle",
+        "type": "boolean",
+        "default": true
+      },
+      "exposePivotBoth": {
+        "title": "Expose Pivot: Both Independent toggle",
+        "type": "boolean",
+        "default": true
+      },
+      "exposePivotBothSync": {
+        "title": "Expose Pivot: Both Synchronized toggle",
+        "type": "boolean",
+        "default": true
+      },
+      "exposePivotBothStaggered": {
+        "title": "Expose Pivot: Both Staggered toggle",
+        "type": "boolean",
+        "default": true
+      },
+      "devices": {
+        "title": "Device IDs",
+        "description": "Optional allow-list of Dreame device IDs. Leave empty to add all supported MF10 fans (dreame.fan.u2519).",
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "default": []
+      }
+    }
+  },
+  "layout": [
+    "name",
+    "username",
+    {
+      "key": "password",
+      "type": "password"
+    },
+    "country",
+    {
+      "type": "fieldset",
+      "title": "HomeKit Toggles",
+      "expandable": true,
+      "expanded": true,
+      "items": [
+        "exposeRotationSwitch",
+        "exposeAmbientLightSwitch",
+        "exposeKeyToneSwitch",
+        "exposeModeSwitches",
+        "exposePivotLeft",
+        "exposePivotRight",
+        "exposePivotBoth",
+        "exposePivotBothSync",
+        "exposePivotBothStaggered"
+      ]
+    },
+    {
+      "type": "fieldset",
+      "title": "Advanced Settings",
+      "expandable": true,
+      "expanded": false,
+      "items": [
+        "scanInterval",
+        "temperatureUnit",
+        "enableHap",
+        "enableMatter",
+        "devices"
+      ]
+    }
+  ]
+}

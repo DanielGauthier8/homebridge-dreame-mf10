@@ -1,0 +1,52 @@
+{
+  "name": "homebridge-dreame-mf10",
+  "displayName": "Dreame MF10 Bladeless Tower Fan",
+  "version": "0.1.0",
+  "description": "Homebridge plugin for the Dreame MF10 Bladeless Tower Fan (dreame.fan.u2519) with HAP and Matter support.",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "author": "Daniel Gauthier",
+  "license": "MIT",
+  "keywords": [
+    "homebridge-plugin",
+    "supports-hap",
+    "supports-matter",
+    "homebridge",
+    "dreame",
+    "mf10",
+    "fan",
+    "matter"
+  ],
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0",
+    "homebridge": "^1.8.0 || ^2.0.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "clean": "rm -rf dist",
+    "test": "npm run build && node --test dist/test/*.test.js",
+    "prepublishOnly": "npm run clean && npm test"
+  },
+  "files": [
+    "dist",
+    "!dist/test",
+    "config.schema.json",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DanielGauthier8/homebridge-dreame-mf10.git"
+  },
+  "bugs": {
+    "url": "https://github.com/DanielGauthier8/homebridge-dreame-mf10/issues"
+  },
+  "homepage": "https://github.com/DanielGauthier8/homebridge-dreame-mf10#readme",
+  "devDependencies": {
+    "@homebridge/hap-nodejs": "^2.3.1",
+    "@types/node": "^22.15.21",
+    "homebridge": "^2.0.0",
+    "typescript": "^5.8.3"
+  }
+}
