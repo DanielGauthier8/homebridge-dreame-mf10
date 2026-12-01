@@ -4,9 +4,9 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
 [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] - Unreleased
+## [0.1.0] - 2026-11-30
 
-First public release. Replace "Unreleased" with the release date when publishing.
+First public release.
 
 ### Added
 
@@ -26,3 +26,5 @@ First public release. Replace "Unreleased" with the release date when publishing
 
 - Matter is off by default. Enabling both HAP and Matter and pairing both bridges shows the fan twice in Apple Home.
 - Requires Node.js 22.12+, 24 or 26, and Homebridge 1.8+ or 2.x.
+
+[0.1.0]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v0.1.0
