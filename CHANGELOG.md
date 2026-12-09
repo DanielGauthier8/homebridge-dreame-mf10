@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
 [Semantic Versioning](https://semver.org/).
 
+## [0.1.1] - 2026-12-08
+
+### Fixed
+
+- HomeKit no longer waits on the Dreamehome cloud when you control the fan, so Homebridge stops warning that the plugin "slows down Homebridge". The tile updates at once and the command is sent in the background. If the command fails, the failure is logged and the tile goes back to its previous state.
+- While a command is still on its way to the fan, a status poll no longer flips the tile back to the old value.
+- Dreame's Chinese-only "device may be offline, command timed out" error (code 80001) is now logged in English.
+
 ## [0.1.0] - 2026-11-30
 
 First public release.
@@ -27,4 +35,5 @@ First public release.
 - Matter is off by default. Enabling both HAP and Matter and pairing both bridges shows the fan twice in Apple Home.
 - Requires Node.js 22.12+, 24 or 26, and Homebridge 1.8+ or 2.x.
 
+[0.1.1]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v0.1.1
 [0.1.0]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v0.1.0

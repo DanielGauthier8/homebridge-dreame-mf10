@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import * as hap from '@homebridge/hap-nodejs';
 
-import { DreameCloudClient, type FetchLike } from '../api';
+import { DreameCloudClient, describeDreameMessage, type FetchLike } from '../api';
 import { mf10StateToMatterFanMode } from '../matter';
 import { DreameMF10Platform } from '../platform';
 import { DreameMF10PlatformAccessory } from '../platformAccessory';
@@ -633,4 +633,140 @@ test('DreameMF10PlatformAccessory shows key tone state and a failed tone read do
   } finally {
     accessory.stop();
   }
+});
+
+function deferred(): { promise: Promise<void>; resolve: () => void; reject: (error: Error) => void } {
+  let resolve!: () => void;
+  let reject!: (error: Error) => void;
+  const promise = new Promise<void>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+function createWriteTestAccessory(fakeClient: DreameCloudClient, name: string) {
+  const hapAccessory = new hap.Accessory(name, hap.uuid.generate(name));
+  const { log, lines } = createRecordingLog();
+  const accessory = new DreameMF10PlatformAccessory(
+    log as unknown as ConstructorParameters<typeof DreameMF10PlatformAccessory>[0],
+    { hap } as unknown as ConstructorParameters<typeof DreameMF10PlatformAccessory>[1],
+    fakeClient,
+    hapAccessory as unknown as ConstructorParameters<typeof DreameMF10PlatformAccessory>[3],
+    { did: '100001', model: MODEL_MF10, customName: name },
+    {
+      scanInterval: 300,
+      exposeModeSwitches: false,
+      exposeRotationSwitch: false,
+      exposeAmbientLightSwitch: true,
+      exposeKeyToneSwitch: false,
+      enabledPivotPresets: new Set(),
+      temperatureUnit: 'auto',
+    },
+  );
+  const fan = hapAccessory.getService(hap.Service.Fanv2)!;
+  const light = hapAccessory.getServiceById(hap.Service.Switch, 'ambient-light')!;
+  return { accessory, fan, light, lines };
+}
+
+test('HomeKit writes return at once while the slow cloud command finishes in the background', async () => {
+  const pending = deferred();
+  const fakeClient = {
+    readState: async () => ({ power: MF10_POWER_OFF, ambientLight: 0 }),
+    readKeyTone: async () => undefined,
+    setPower: () => pending.promise,
+  } as unknown as DreameCloudClient;
+  const { accessory, fan, lines } = createWriteTestAccessory(fakeClient, 'Slow Fan');
+
+  try {
+    await accessory.start();
+    let answered = false;
+    void fan.getCharacteristic(hap.Characteristic.Active)
+      .handleSetRequest(hap.Characteristic.Active.ACTIVE)
+      .then(() => {
+        answered = true;
+      });
+    await settle();
+    assert.equal(answered, true, 'HomeKit must not wait for the cloud');
+    assert.equal(accessory.getState().power, MF10_POWER_ON);
+
+    // A poll that lands before the fan has applied the command must not flip the tile back.
+    await accessory.refresh();
+    assert.equal(accessory.getState().power, MF10_POWER_ON);
+
+    pending.resolve();
+    await settle();
+    assert.equal(accessory.getState().power, MF10_POWER_ON);
+    assert.equal(lines.warn.length, 0);
+  } finally {
+    accessory.stop();
+  }
+});
+
+test('A failed background write is logged and puts back only the value it changed', async () => {
+  const power = deferred();
+  const light = deferred();
+  const fakeClient = {
+    readState: async () => ({ power: MF10_POWER_OFF, ambientLight: 0 }),
+    readKeyTone: async () => undefined,
+    setPower: () => power.promise,
+    setAmbientLight: () => light.promise,
+  } as unknown as DreameCloudClient;
+  const { accessory, fan, light: lightSwitch, lines } = createWriteTestAccessory(fakeClient, 'Flaky Fan');
+
+  try {
+    await accessory.start();
+    await fan.getCharacteristic(hap.Characteristic.Active).handleSetRequest(hap.Characteristic.Active.ACTIVE);
+    await lightSwitch.getCharacteristic(hap.Characteristic.On).handleSetRequest(true);
+
+    power.reject(new Error('Dreame request failed (code=80001): the fan did not respond in time'));
+    light.resolve();
+    await settle();
+
+    assert.equal(lines.warn.length, 1);
+    assert.equal(accessory.getState().power, MF10_POWER_OFF, 'failed power write is reverted');
+    assert.equal(fan.getCharacteristic(hap.Characteristic.Active).value, hap.Characteristic.Active.INACTIVE);
+    assert.equal(accessory.getState().ambientLight, 1, 'successful light write is kept');
+  } finally {
+    accessory.stop();
+  }
+});
+
+test('Dragging the speed slider sends only the last value, without making HomeKit wait', async () => {
+  const speeds: number[] = [];
+  const fakeClient = {
+    readState: async () => ({ power: MF10_POWER_ON, mode: MF10_MODE_MANUAL, fanSpeed: 2 }),
+    readKeyTone: async () => undefined,
+    setManualSpeed: async (_did: string, speed: number) => {
+      speeds.push(speed);
+    },
+  } as unknown as DreameCloudClient;
+  const { accessory, fan } = createWriteTestAccessory(fakeClient, 'Slider Fan');
+
+  try {
+    await accessory.start();
+    const speed = fan.getCharacteristic(hap.Characteristic.RotationSpeed);
+    await speed.handleSetRequest(30);
+    await speed.handleSetRequest(50);
+    await speed.handleSetRequest(70);
+    assert.deepEqual(speeds, []);
+    await new Promise(resolve => setTimeout(resolve, 300));
+    await settle();
+    assert.deepEqual(speeds, [7]);
+    assert.equal(accessory.getState().fanSpeed, 7);
+  } finally {
+    accessory.stop();
+  }
+});
+
+test('describeDreameMessage gives the Chinese offline error an English message', () => {
+  assert.equal(
+    describeDreameMessage(80001, '设备可能不在线，指令发送超时。'),
+    'the fan did not respond in time (it may be offline or have a weak Wi-Fi signal)',
+  );
+  assert.equal(describeDreameMessage(80001, 'property unavailable'), 'property unavailable');
+  assert.match(describeDreameMessage(10007, '未知错误'), /original message: 未知错误/);
+  assert.equal(describeDreameMessage(1, undefined), '');
 });

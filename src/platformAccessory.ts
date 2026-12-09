@@ -77,7 +77,6 @@ export class DreameMF10PlatformAccessory {
   private pollInFlight = false;
   private unreachable = false;
   private speedDebounceTimer?: NodeJS.Timeout;
-  private pendingSpeedResolvers: Array<{ resolve: () => void; reject: (err: unknown) => void }> = [];
 
   constructor(
     private readonly log: Logging,
@@ -293,36 +292,21 @@ export class DreameMF10PlatformAccessory {
     this.updateHapState();
   }
 
-  private scheduleDebouncedSpeed(percentage: number): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
-      this.pendingSpeedResolvers.push({ resolve, reject });
+  /**
+   * Dragging the speed slider sends a burst of values; only the last one is sent to the fan.
+   * Returns at once, like runHapWrite.
+   */
+  private scheduleDebouncedSpeed(percentage: number): void {
+    if (this.speedDebounceTimer) {
+      clearTimeout(this.speedDebounceTimer);
+    }
 
-      if (this.speedDebounceTimer) {
-        clearTimeout(this.speedDebounceTimer);
-      }
-
-      this.speedDebounceTimer = setTimeout(() => {
-        this.speedDebounceTimer = undefined;
-        const resolvers = this.pendingSpeedResolvers;
-        this.pendingSpeedResolvers = [];
-
-        const action = percentage <= 0
-          ? this.setPower(false)
-          : this.setManualSpeed(Math.max(MF10_SPEED_MIN, Math.min(MF10_SPEED_MAX, Math.round(percentage / 10))));
-
-        action
-          .then(() => {
-            for (const item of resolvers) {
-              item.resolve();
-            }
-          })
-          .catch(error => {
-            for (const item of resolvers) {
-              item.reject(error);
-            }
-          });
-      }, SPEED_DEBOUNCE_MS);
-    });
+    this.speedDebounceTimer = setTimeout(() => {
+      this.speedDebounceTimer = undefined;
+      this.runHapWrite('RotationSpeed', () => percentage <= 0
+        ? this.setPower(false)
+        : this.setManualSpeed(Math.max(MF10_SPEED_MIN, Math.min(MF10_SPEED_MAX, Math.round(percentage / 10)))));
+    }, SPEED_DEBOUNCE_MS);
   }
 
   private configureInformation(): void {
@@ -345,7 +329,7 @@ export class DreameMF10PlatformAccessory {
       .onGet(() => this.isPowerOn()
         ? this.Characteristic.Active.ACTIVE
         : this.Characteristic.Active.INACTIVE)
-      .onSet(async value => this.runHapWrite('Active', async () => {
+      .onSet(value => this.runHapWrite('Active', async () => {
         await this.setPower(value === this.Characteristic.Active.ACTIVE);
       }));
 
@@ -358,7 +342,7 @@ export class DreameMF10PlatformAccessory {
       .onGet(() => this.state.mode === MF10_MODE_AI
         ? this.Characteristic.TargetFanState.AUTO
         : this.Characteristic.TargetFanState.MANUAL)
-      .onSet(async value => this.runHapWrite('TargetFanState', async () => {
+      .onSet(value => this.runHapWrite('TargetFanState', async () => {
         const mode = value === this.Characteristic.TargetFanState.AUTO
           ? MF10_MODE_AI
           : MF10_MODE_MANUAL;
@@ -368,17 +352,16 @@ export class DreameMF10PlatformAccessory {
     this.fanService.getCharacteristic(this.Characteristic.RotationSpeed)
       .setProps({ minValue: 0, maxValue: 100, minStep: 10 })
       .onGet(() => this.rotationSpeedPercent())
-      .onSet(async value => this.runHapWrite('RotationSpeed', async () => {
-        const percentage = Number(value);
-        await this.scheduleDebouncedSpeed(percentage);
-      }));
+      .onSet(value => {
+        this.scheduleDebouncedSpeed(Number(value));
+      });
 
     // 270° base rotation mapped to standard Fanv2 SwingMode
     this.fanService.getCharacteristic(this.Characteristic.SwingMode)
       .onGet(() => this.state.deviceRotation === 1
         ? this.Characteristic.SwingMode.SWING_ENABLED
         : this.Characteristic.SwingMode.SWING_DISABLED)
-      .onSet(async value => this.runHapWrite('SwingMode', async () => {
+      .onSet(value => this.runHapWrite('SwingMode', async () => {
         await this.setDeviceRotation(value === this.Characteristic.SwingMode.SWING_ENABLED);
       }));
 
@@ -386,7 +369,7 @@ export class DreameMF10PlatformAccessory {
       .onGet(() => this.state.childLock === 1
         ? this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED
         : this.Characteristic.LockPhysicalControls.CONTROL_LOCK_DISABLED)
-      .onSet(async value => this.runHapWrite('LockPhysicalControls', async () => {
+      .onSet(value => this.runHapWrite('LockPhysicalControls', async () => {
         await this.setChildLock(value === this.Characteristic.LockPhysicalControls.CONTROL_LOCK_ENABLED);
       }));
   }
@@ -410,7 +393,7 @@ export class DreameMF10PlatformAccessory {
     this.applyServiceName(svc, 'Base Rotation');
     svc.getCharacteristic(this.Characteristic.On)
       .onGet(() => this.state.deviceRotation === 1)
-      .onSet(async value => this.runHapWrite('Base Rotation', async () => {
+      .onSet(value => this.runHapWrite('Base Rotation', async () => {
         await this.setDeviceRotation(Boolean(value));
       }));
     this.rotationSwitchService = svc;
@@ -429,7 +412,7 @@ export class DreameMF10PlatformAccessory {
     this.applyServiceName(svc, 'Ambient Light');
     svc.getCharacteristic(this.Characteristic.On)
       .onGet(() => this.state.ambientLight === 1)
-      .onSet(async value => this.runHapWrite('Ambient Light', async () => {
+      .onSet(value => this.runHapWrite('Ambient Light', async () => {
         await this.setAmbientLight(Boolean(value));
       }));
     this.ambientLightSwitchService = svc;
@@ -448,7 +431,7 @@ export class DreameMF10PlatformAccessory {
     this.applyServiceName(svc, 'Key Press Tone');
     svc.getCharacteristic(this.Characteristic.On)
       .onGet(() => this.state.keyTone === 1)
-      .onSet(async value => this.runHapWrite('Key Press Tone', async () => {
+      .onSet(value => this.runHapWrite('Key Press Tone', async () => {
         await this.setKeyTone(Boolean(value));
       }));
     this.keyToneSwitchService = svc;
@@ -468,7 +451,7 @@ export class DreameMF10PlatformAccessory {
       this.applyServiceName(svc, def.label);
       svc.getCharacteristic(this.Characteristic.On)
         .onGet(() => this.getCurrentPivotPreset() === def.preset)
-        .onSet(async value => this.runHapWrite(def.label, async () => {
+        .onSet(value => this.runHapWrite(def.label, async () => {
           if (value) {
             await this.setBladeOscillationPreset(def.preset);
           } else if (this.getCurrentPivotPreset() === def.preset) {
@@ -499,7 +482,7 @@ export class DreameMF10PlatformAccessory {
       this.applyServiceName(svc, def.label);
       svc.getCharacteristic(this.Characteristic.On)
         .onGet(() => this.isPowerOn() && this.state.mode === def.mode)
-        .onSet(async value => this.runHapWrite(def.label, async () => {
+        .onSet(value => this.runHapWrite(def.label, async () => {
           if (value) {
             await this.setMode(def.mode);
           } else if (this.state.mode === def.mode) {
@@ -510,13 +493,57 @@ export class DreameMF10PlatformAccessory {
     }
   }
 
-  private async runHapWrite(label: string, fn: () => Promise<void>): Promise<void> {
-    try {
-      await fn();
-    } catch (error) {
-      this.log.warn('MF10 command "%s" failed: %s', label, error instanceof Error ? error.message : String(error));
-      throw new this.api.hap.HapStatusError(this.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  /**
+   * Run a HomeKit write without making HomeKit wait for it. The Dreame cloud often takes
+   * several seconds to relay a command, and Homebridge flags any handler slower than 3s.
+   * The set* methods apply their new state synchronously before their first await, so the
+   * tile updates at once; the cloud write finishes in the background. If it fails, the
+   * failure is logged and only the values this write changed are put back.
+   * Returns nothing on purpose: HomeKit would wait on a returned promise.
+   */
+  private runHapWrite(label: string, fn: () => Promise<void>): void {
+    void this.trackWrite(label, fn);
+  }
+
+  /** The background part of runHapWrite. The returned promise never rejects. */
+  private trackWrite(label: string, fn: () => Promise<void>): Promise<void> {
+    const before = { ...this.state };
+    const write = fn();
+
+    // Hold the new values for as long as the write is in flight, so a poll that lands
+    // before the fan has applied the command doesn't flip the tile back and forth.
+    const applied = new Map<keyof MF10State, OptimisticEntry>();
+    for (const [key, entry] of this.optimistic.entries()) {
+      if (entry.value !== before[key]) {
+        entry.expiresAt = Number.POSITIVE_INFINITY;
+        applied.set(key, entry);
+      }
     }
+
+    return write.then(
+      () => {
+        for (const [key, entry] of applied) {
+          if (this.optimistic.get(key) === entry) {
+            entry.expiresAt = Date.now() + OPTIMISTIC_HOLD_MS;
+          }
+        }
+      },
+      error => {
+        this.log.warn('MF10 command "%s" failed: %s', label, error instanceof Error ? error.message : String(error));
+        let reverted = false;
+        for (const [key, entry] of applied) {
+          // Leave it alone if a newer write has replaced this value since.
+          if (this.optimistic.get(key) === entry) {
+            this.optimistic.delete(key);
+            this.state = { ...this.state, [key]: before[key] };
+            reverted = true;
+          }
+        }
+        if (reverted) {
+          this.updateHapState();
+        }
+      },
+    );
   }
 
   private applyServiceName(service: Service, label: string): void {

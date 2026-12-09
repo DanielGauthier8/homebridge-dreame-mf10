@@ -22,6 +22,24 @@ const DREAME_TENANT_ID = '000000';
 const DREAME_RLC = '1c80b3787b2266776bcdc481f37d8fa42ba10a30af81a6df-1';
 
 const REQUEST_TIMEOUT_MS = 15000;
+
+const CJK_PATTERN = /[㐀-鿿]/;
+
+/**
+ * Dreame's cloud answers some errors only in Chinese, e.g. code 80001
+ * "设备可能不在线，指令发送超时。" ("the device may be offline; sending the command timed out").
+ * Give those an English message so Homebridge logs are readable.
+ */
+export function describeDreameMessage(code: number | undefined, msg: string | undefined): string {
+  const text = msg ?? '';
+  if (!CJK_PATTERN.test(text)) {
+    return text;
+  }
+  if (code === DREAME_CODE_PROPERTY_UNAVAILABLE) {
+    return 'the fan did not respond in time (it may be offline or have a weak Wi-Fi signal)';
+  }
+  return `Dreamehome cloud error (original message: ${text})`;
+}
 const TOKEN_REFRESH_MARGIN_MS = 120_000;
 
 interface TokenResponse {
@@ -475,7 +493,7 @@ export class DreameCloudClient {
 
     if (response.code !== 0 && !response.success) {
       throw new DreameMF10ApiError(
-        `Dreame request failed (code=${String(response.code)}): ${response.msg ?? ''}`,
+        `Dreame request failed (code=${String(response.code)}): ${describeDreameMessage(response.code, response.msg)}`,
         undefined,
         response.code,
       );
