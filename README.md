@@ -1,5 +1,7 @@
 # homebridge-dreame-mf10
 
+[![verified-by-homebridge](https://img.shields.io/badge/_-verified-blueviolet?color=%23491F59&style=flat&logoColor=%23FFFFFF&logo=homebridge)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
+
 Homebridge plugin for the **Dreame Bladeless Tower Fan MF10** (`dreame.fan.u2519`) with native HomeKit (HAP) and optional Homebridge 2.0 Matter support.
 
 > **Disclaimer:** This is an unofficial, community-maintained open-source plugin and is not affiliated with, endorsed by, or supported by Dreame Technology.
@@ -38,7 +40,9 @@ The fan is exposed over HomeKit (HAP) by default. Matter is **off by default** (
 
 ### Connectivity
 
-If the Dreamehome cloud or the fan is unreachable when Homebridge starts, the plugin keeps your existing accessories and retries automatically (discovery backs off from 30 seconds up to 10 minutes; status polling continues at the normal interval). Repeat polling failures are logged at debug level after the first warning, so an outage doesn't flood the log.
+If the Dreamehome cloud or the fan is unreachable when Homebridge starts, the plugin keeps your existing accessories and retries automatically (discovery backs off from 30 seconds up to 10 minutes; status polling continues at the normal interval). A short blip, which is common with the Dreamehome cloud, is only logged at debug level. If the fan stays unreachable for 3 minutes, one warning is logged, then an info message when it's back.
+
+If Dreamehome rejects your email/phone or password 3 times in a row, the plugin stops trying to log in and logs an error, so it doesn't keep hitting Dreame's login. Correct the credentials in the plugin settings and restart Homebridge.
 
 ### Example `config.json`
 

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
 [Semantic Versioning](https://semver.org/).
 
+## [1.0.0] - Unreleased
+
+First stable release, now that the plugin is verified by Homebridge. No settings changed; updating from 0.1.x needs no action.
+
+### Changed
+
+- A wrong email/phone or password is no longer retried forever. After Dreamehome rejects the login 3 times in a row, the plugin stops trying and logs an error asking you to correct the credentials and restart Homebridge. Network errors and Dreame outages are still retried as before. (Suggested by the Homebridge team during verification.)
+- A brief moment where the fan can't be reached is now logged at debug level only. A warning is logged once the fan has been unreachable for 3 minutes, and a rejected login is reported straight away.
+- README: added the "Verified by Homebridge" badge.
+
 ## [0.1.1] - 2026-12-08
 
 ### Fixed
@@ -35,5 +45,6 @@ First public release.
 - Matter is off by default. Enabling both HAP and Matter and pairing both bridges shows the fan twice in Apple Home.
 - Requires Node.js 22.12+, 24 or 26, and Homebridge 1.8+ or 2.x.
 
+[1.0.0]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v1.0.0
 [0.1.1]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v0.1.1
 [0.1.0]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v0.1.0

@@ -6,7 +6,7 @@ import type {
   Service,
 } from 'homebridge';
 
-import { DreameCloudClient } from './api';
+import { DreameCloudClient, DreameMF10AuthError } from './api';
 import { matterSupported, registerMatterAccessory, updateMatterStateForAccessory } from './matter';
 import { type ActivePivotPreset, DreameMF10PlatformAccessory } from './platformAccessory';
 import {
@@ -29,6 +29,9 @@ export class DreameMF10Platform implements DynamicPlatformPlugin {
   private discoveryFailures = 0;
   private discoveryRetryTimer?: NodeJS.Timeout;
   private shuttingDown = false;
+  // Created on first discovery and kept, so repeated wrong-password logins are counted
+  // across retries and the client can stop logging in (see MAX_LOGIN_REJECTIONS).
+  private client?: DreameCloudClient;
 
   constructor(
     public readonly log: Logging,
@@ -70,6 +73,12 @@ export class DreameMF10Platform implements DynamicPlatformPlugin {
       await this.discoverDevices();
       this.discoveryFailures = 0;
     } catch (error) {
+      if (error instanceof DreameMF10AuthError && this.client?.loginBlocked) {
+        // Retrying can't help until the user fixes the credentials, and every retry
+        // would be another rejected login at Dreame.
+        this.log.error('Dreame MF10: %s', error.message);
+        return;
+      }
       this.discoveryFailures += 1;
       const delayMs = Math.min(
         DISCOVERY_RETRY_MAX_MS,
@@ -110,11 +119,12 @@ export class DreameMF10Platform implements DynamicPlatformPlugin {
       return;
     }
 
-    const client = new DreameCloudClient(
+    this.client ??= new DreameCloudClient(
       this.config.username,
       this.config.password,
       this.config.country ?? DEFAULT_COUNTRY,
     );
+    const client = this.client;
     // Login and the device list are the only steps allowed to throw: nothing has been
     // set up yet, so runDiscovery() can safely retry the whole thing.
     await client.login();

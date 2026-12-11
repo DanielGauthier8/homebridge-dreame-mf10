@@ -83,6 +83,28 @@ export class DreameMF10ApiError extends Error {
   }
 }
 
+/** Dreamehome refused the email/phone and password (as opposed to a network or server problem). */
+export class DreameMF10AuthError extends DreameMF10ApiError {
+  constructor(message: string, statusCode?: number) {
+    super(message, statusCode);
+    this.name = 'DreameMF10AuthError';
+  }
+}
+
+// Stop logging in after this many rejected attempts in a row, so a wrong password
+// doesn't hit Dreame's login endpoint forever. Restarting Homebridge resets it.
+export const MAX_LOGIN_REJECTIONS = 3;
+
+// How the token endpoint answers a wrong email/phone or password, e.g.
+// HTTP 400 {"error":"invalid_user","error_description":"username or password error"}
+const CREDENTIALS_REJECTED_PATTERN = /invalid_user|invalid_grant|username or password|bad credentials/i;
+
+function isCredentialsRejection(error: unknown): error is DreameMF10ApiError {
+  return error instanceof DreameMF10ApiError
+    && (error.statusCode === 400 || error.statusCode === 401)
+    && CREDENTIALS_REJECTED_PATTERN.test(error.message);
+}
+
 function coerceNumber(value: unknown): number | undefined {
   if (typeof value === 'number') {
     return value;
@@ -133,7 +155,41 @@ export class DreameCloudClient {
     return `https://${this.country}.iot.dreame.tech:13267`;
   }
 
+  private loginRejections = 0;
+
+  /** True once Dreamehome has rejected the credentials MAX_LOGIN_REJECTIONS times in a row. */
+  public get loginBlocked(): boolean {
+    return this.loginRejections >= MAX_LOGIN_REJECTIONS;
+  }
+
   public async login(): Promise<void> {
+    const blockedError = () => new DreameMF10AuthError(
+      `Dreamehome rejected the email/phone or password ${MAX_LOGIN_REJECTIONS} times, so the plugin stopped trying to log in. `
+      + 'Correct them in the plugin settings and restart Homebridge.',
+    );
+    if (this.loginBlocked) {
+      throw blockedError();
+    }
+
+    try {
+      await this.requestLogin();
+      this.loginRejections = 0;
+    } catch (error) {
+      if (isCredentialsRejection(error)) {
+        this.loginRejections += 1;
+        if (this.loginBlocked) {
+          throw blockedError();
+        }
+        throw new DreameMF10AuthError(
+          `Dreamehome rejected the email/phone or password (attempt ${this.loginRejections} of ${MAX_LOGIN_REJECTIONS})`,
+          error.statusCode,
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async requestLogin(): Promise<void> {
     const passwordHash = crypto
       .createHash('md5')
       .update(`${this.password}${DREAME_SALT}`)

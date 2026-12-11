@@ -1,7 +1,7 @@
 {
   "name": "homebridge-dreame-mf10",
   "displayName": "Dreame MF10 Bladeless Tower Fan",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "description": "Homebridge plugin for the Dreame MF10 Bladeless Tower Fan (dreame.fan.u2519) with HAP and Matter support.",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

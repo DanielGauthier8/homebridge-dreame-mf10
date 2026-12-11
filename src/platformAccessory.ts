@@ -5,7 +5,7 @@ import type {
   Service,
 } from 'homebridge';
 
-import { DreameCloudClient } from './api';
+import { DreameCloudClient, DreameMF10AuthError } from './api';
 import {
   type BladeOscillationPreset,
   currentBladeOscillationPreset,
@@ -27,6 +27,9 @@ import { type DreameDevice, type MF10State, resolveDeviceName } from './types';
 
 const OPTIMISTIC_HOLD_MS = 5000;
 const SPEED_DEBOUNCE_MS = 250;
+// The Dreame cloud often fails a status read or two while the fan is briefly out of
+// reach. Only warn once the fan has been unreachable for this long.
+export const UNREACHABLE_WARN_AFTER_MS = 3 * 60_000;
 
 interface OptimisticEntry {
   value: number;
@@ -37,6 +40,8 @@ export type ActivePivotPreset = Exclude<BladeOscillationPreset, 'off'>;
 
 export interface MF10AccessoryOptions {
   scanInterval: number;
+  /** How long the fan must stay unreachable before a warning is logged. Defaults to UNREACHABLE_WARN_AFTER_MS. */
+  unreachableWarnAfterMs?: number;
   exposeModeSwitches: boolean;
   exposeRotationSwitch: boolean;
   exposeAmbientLightSwitch: boolean;
@@ -76,6 +81,8 @@ export class DreameMF10PlatformAccessory {
   private pollTimer?: NodeJS.Timeout;
   private pollInFlight = false;
   private unreachable = false;
+  private unreachableSince = 0;
+  private unreachableWarned = false;
   private speedDebounceTimer?: NodeJS.Timeout;
 
   constructor(
@@ -140,26 +147,42 @@ export class DreameMF10PlatformAccessory {
     try {
       await this.refresh();
       if (this.unreachable) {
+        if (this.unreachableWarned) {
+          this.log.info('%s is reachable again.', this.name);
+        } else {
+          this.log.debug('%s is reachable again after a brief outage.', this.name);
+        }
         this.unreachable = false;
-        this.log.info('%s is reachable again.', this.name);
+        this.unreachableWarned = false;
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      const now = Date.now();
       if (!this.unreachable) {
         this.unreachable = true;
+        this.unreachableSince = now;
+      }
+      const warnAfterMs = this.options.unreachableWarnAfterMs ?? UNREACHABLE_WARN_AFTER_MS;
+      // A rejected login won't fix itself, so say so straight away.
+      const shouldWarn = error instanceof DreameMF10AuthError || now - this.unreachableSince >= warnAfterMs;
+      if (!this.unreachableWarned && shouldWarn) {
+        this.unreachableWarned = true;
+        const minutes = Math.round((now - this.unreachableSince) / 60_000);
         this.log.warn(
-          '%s: could not read fan status (%s). Retrying every %ds; repeat failures are logged at debug level.',
+          '%s: could not read fan status%s (%s). Retrying every %ds; repeat failures are logged at debug level.',
           this.name,
+          minutes >= 1 ? ` for ${minutes} minute${minutes === 1 ? '' : 's'}` : '',
           message,
           this.options.scanInterval,
         );
       } else {
-        this.log.debug('%s: fan status still unavailable: %s', this.name, message);
+        this.log.debug('%s: fan status unavailable: %s', this.name, message);
       }
     } finally {
       this.pollInFlight = false;
     }
   }
+
 
   public stop(): void {
     if (this.pollTimer) {

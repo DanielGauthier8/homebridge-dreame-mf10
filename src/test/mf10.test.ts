@@ -4,7 +4,7 @@ import test from 'node:test';
 
 import * as hap from '@homebridge/hap-nodejs';
 
-import { DreameCloudClient, describeDreameMessage, type FetchLike } from '../api';
+import { DreameCloudClient, DreameMF10AuthError, describeDreameMessage, MAX_LOGIN_REJECTIONS, type FetchLike } from '../api';
 import { mf10StateToMatterFanMode } from '../matter';
 import { DreameMF10Platform } from '../platform';
 import { DreameMF10PlatformAccessory } from '../platformAccessory';
@@ -429,6 +429,7 @@ test('DreameMF10PlatformAccessory keeps polling when the fan is unreachable and 
     { did: '100001', model: MODEL_MF10, customName: 'Test Fan' },
     {
       scanInterval: 300,
+      unreachableWarnAfterMs: 0, // warn on the first failure, to test the warn-once behavior
       exposeModeSwitches: true,
       exposeRotationSwitch: true,
       exposeAmbientLightSwitch: true,
@@ -769,4 +770,169 @@ test('describeDreameMessage gives the Chinese offline error an English message',
   assert.equal(describeDreameMessage(80001, 'property unavailable'), 'property unavailable');
   assert.match(describeDreameMessage(10007, '未知错误'), /original message: 未知错误/);
   assert.equal(describeDreameMessage(1, undefined), '');
+});
+
+function createPollTestAccessory(fakeClient: DreameCloudClient, unreachableWarnAfterMs?: number) {
+  const hapAccessory = new hap.Accessory('Poll Fan', hap.uuid.generate(`poll-fan-${String(unreachableWarnAfterMs)}`));
+  const { log, lines } = createRecordingLog();
+  const accessory = new DreameMF10PlatformAccessory(
+    log as unknown as ConstructorParameters<typeof DreameMF10PlatformAccessory>[0],
+    { hap } as unknown as ConstructorParameters<typeof DreameMF10PlatformAccessory>[1],
+    fakeClient,
+    hapAccessory as unknown as ConstructorParameters<typeof DreameMF10PlatformAccessory>[3],
+    { did: '100001', model: MODEL_MF10, customName: 'Poll Fan' },
+    {
+      scanInterval: 300,
+      unreachableWarnAfterMs,
+      exposeModeSwitches: false,
+      exposeRotationSwitch: false,
+      exposeAmbientLightSwitch: false,
+      exposeKeyToneSwitch: false,
+      enabledPivotPresets: new Set(),
+      temperatureUnit: 'auto',
+    },
+  );
+  return { accessory, lines };
+}
+
+test('A brief outage is logged at debug level only', async () => {
+  let failing = true;
+  const fakeClient = {
+    readState: async () => {
+      if (failing) {
+        throw new Error('Dreame request failed (code=80001): the fan did not respond in time');
+      }
+      return { power: MF10_POWER_ON, fanSpeed: 4 };
+    },
+    readKeyTone: async () => undefined,
+  } as unknown as DreameCloudClient;
+  const { accessory, lines } = createPollTestAccessory(fakeClient); // default: warn after 3 minutes
+
+  try {
+    await accessory.start();
+    await accessory.start();
+    assert.equal(accessory.isReachable(), false);
+    failing = false;
+    await accessory.start();
+    assert.equal(accessory.isReachable(), true);
+    assert.equal(lines.warn.length, 0);
+    assert.equal(lines.info.length, 0, 'no "reachable again" for an outage that was never reported');
+    assert.equal(lines.debug.length, 3);
+  } finally {
+    accessory.stop();
+  }
+});
+
+test('A longer outage logs one warning, then an info message when the fan is back', async () => {
+  let failing = true;
+  const fakeClient = {
+    readState: async () => {
+      if (failing) {
+        throw new Error('HTTP 503');
+      }
+      return { power: MF10_POWER_ON, fanSpeed: 4 };
+    },
+    readKeyTone: async () => undefined,
+  } as unknown as DreameCloudClient;
+  const { accessory, lines } = createPollTestAccessory(fakeClient, 40);
+
+  try {
+    await accessory.start();
+    assert.equal(lines.warn.length, 0);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    await accessory.start();
+    await accessory.start();
+    assert.equal(lines.warn.length, 1);
+    failing = false;
+    await accessory.start();
+    assert.equal(lines.info.length, 1);
+  } finally {
+    accessory.stop();
+  }
+});
+
+test('A rejected login is reported straight away, without waiting for the outage delay', async () => {
+  const fakeClient = {
+    readState: async () => {
+      throw new DreameMF10AuthError('Dreamehome rejected the email/phone or password (attempt 1 of 3)', 400);
+    },
+  } as unknown as DreameCloudClient;
+  const { accessory, lines } = createPollTestAccessory(fakeClient);
+
+  try {
+    await accessory.start();
+    assert.equal(lines.warn.length, 1);
+  } finally {
+    accessory.stop();
+  }
+});
+
+test('DreameCloudClient stops logging in after Dreamehome rejects the password three times', async () => {
+  let ok = false;
+  const { fetchImpl, requests } = createMockFetch(() => ok
+    ? { body: { access_token: 'tok', expires_in: 3600 } }
+    : { status: 400, body: { error: 'invalid_user', error_description: 'username or password error' } });
+  const client = new DreameCloudClient('user@example.com', 'wrong', 'us', fetchImpl);
+
+  for (let attempt = 1; attempt < MAX_LOGIN_REJECTIONS; attempt += 1) {
+    await assert.rejects(client.login(), (error: Error) =>
+      error instanceof DreameMF10AuthError && error.message.includes(`attempt ${attempt} of ${MAX_LOGIN_REJECTIONS}`));
+    assert.equal(client.loginBlocked, false);
+  }
+  await assert.rejects(client.login(), /stopped trying to log in/);
+  assert.equal(client.loginBlocked, true);
+  assert.equal(requests.length, MAX_LOGIN_REJECTIONS);
+
+  // Once blocked, Dreame's login is not contacted again, even if it would now succeed.
+  ok = true;
+  await assert.rejects(client.login(), /stopped trying to log in/);
+  await assert.rejects(client.readState('100001'), /stopped trying to log in/);
+  assert.equal(requests.length, MAX_LOGIN_REJECTIONS);
+});
+
+test('DreameCloudClient keeps retrying logins on network and server errors', async () => {
+  let status = 503;
+  const { fetchImpl, requests } = createMockFetch(() => status === 200
+    ? { body: { access_token: 'tok', expires_in: 3600 } }
+    : { status, body: 'Service Unavailable' });
+  const client = new DreameCloudClient('user@example.com', 'pass', 'us', fetchImpl);
+
+  for (let i = 0; i < MAX_LOGIN_REJECTIONS + 2; i += 1) {
+    await assert.rejects(client.login(), (error: Error) => !(error instanceof DreameMF10AuthError));
+  }
+  assert.equal(client.loginBlocked, false);
+  status = 200;
+  await client.login();
+  assert.equal(requests.length, MAX_LOGIN_REJECTIONS + 3);
+});
+
+test('DreameMF10Platform stops retrying discovery once the password has been rejected three times', async () => {
+  const { api, handlers } = createFakePlatformApi();
+  const { log, lines } = createRecordingLog();
+  const platform = new DreameMF10Platform(
+    log as unknown as ConstructorParameters<typeof DreameMF10Platform>[0],
+    { platform: 'DreameMF10', username: 'user@example.com', password: 'wrong', country: 'us' },
+    api,
+  );
+  const internals = platform as unknown as { runDiscovery(): Promise<void>; discoveryRetryTimer?: NodeJS.Timeout };
+  let logins = 0;
+
+  await withMockGlobalFetch(() => {
+    logins += 1;
+    return { status: 400, body: { error: 'invalid_user', error_description: 'username or password error' } };
+  }, async () => {
+    for (let attempt = 1; attempt <= MAX_LOGIN_REJECTIONS; attempt += 1) {
+      clearTimeout(internals.discoveryRetryTimer); // run the retries now instead of waiting
+      internals.discoveryRetryTimer = undefined;
+      await internals.runDiscovery();
+    }
+  });
+
+  try {
+    assert.equal(logins, MAX_LOGIN_REJECTIONS);
+    assert.equal(internals.discoveryRetryTimer, undefined, 'no further retry is scheduled');
+    assert.equal(lines.error.length, MAX_LOGIN_REJECTIONS);
+  } finally {
+    handlers.get('shutdown')?.();
+  }
 });
