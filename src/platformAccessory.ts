@@ -400,7 +400,14 @@ export class DreameMF10PlatformAccessory {
   private configureTemperatureService(): void {
     this.applyServiceName(this.temperatureService, `${this.name} Temperature`);
     this.temperatureService.getCharacteristic(this.Characteristic.CurrentTemperature)
-      .onGet(() => this.state.temperature ?? 0);
+      .onGet(() => {
+        // Never report a made-up value: 0 °C shows as 32 °F in the Home app.
+        // While the fan is offline the last real reading stays in this.state.
+        if (typeof this.state.temperature !== 'number') {
+          throw new this.api.hap.HapStatusError(this.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+        }
+        return this.state.temperature;
+      });
   }
 
   private configureRotationSwitch(): void {
@@ -628,10 +635,12 @@ export class DreameMF10PlatformAccessory {
         : this.Characteristic.LockPhysicalControls.CONTROL_LOCK_DISABLED,
     );
 
-    this.temperatureService.updateCharacteristic(
-      this.Characteristic.CurrentTemperature,
-      this.state.temperature ?? 0,
-    );
+    if (typeof this.state.temperature === 'number') {
+      this.temperatureService.updateCharacteristic(
+        this.Characteristic.CurrentTemperature,
+        this.state.temperature,
+      );
+    }
 
     if (this.rotationSwitchService) {
       this.rotationSwitchService.updateCharacteristic(

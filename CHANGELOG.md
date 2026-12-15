@@ -4,7 +4,13 @@ All notable changes to this project are documented here. The format is based on
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows
 [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - Unreleased
+## [1.0.1] - 2026-12-14
+
+### Fixed
+
+- The temperature sensor no longer shows 0 °C (32 °F in a Fahrenheit Home app) when the fan hasn't reported a reading, for example when it's offline at startup. It now shows "No Response" until the first real reading, and keeps the last real reading if the fan drops offline later.
+
+## [1.0.0] - 2026-12-11
 
 First stable release, now that the plugin is verified by Homebridge. No settings changed; updating from 0.1.x needs no action.
 
@@ -45,6 +51,7 @@ First public release.
 - Matter is off by default. Enabling both HAP and Matter and pairing both bridges shows the fan twice in Apple Home.
 - Requires Node.js 22.12+, 24 or 26, and Homebridge 1.8+ or 2.x.
 
+[1.0.1]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v1.0.1
 [1.0.0]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v1.0.0
 [0.1.1]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v0.1.1
 [0.1.0]: https://github.com/DanielGauthier8/homebridge-dreame-mf10/releases/tag/v0.1.0

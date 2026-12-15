@@ -40,7 +40,7 @@ The fan is exposed over HomeKit (HAP) by default. Matter is **off by default** (
 
 ### Connectivity
 
-If the Dreamehome cloud or the fan is unreachable when Homebridge starts, the plugin keeps your existing accessories and retries automatically (discovery backs off from 30 seconds up to 10 minutes; status polling continues at the normal interval). A short blip, which is common with the Dreamehome cloud, is only logged at debug level. If the fan stays unreachable for 3 minutes, one warning is logged, then an info message when it's back.
+If the Dreamehome cloud or the fan is unreachable when Homebridge starts, the plugin keeps your existing accessories and retries automatically (discovery backs off from 30 seconds up to 10 minutes; status polling continues at the normal interval). A short blip, which is common with the Dreamehome cloud, is only logged at debug level. If the fan stays unreachable for 3 minutes, one warning is logged, then an info message when it's back. The temperature sensor keeps its last real reading during an outage; if the fan hasn't reported one since Homebridge started, it shows "No Response" instead of a made-up value.
 
 If Dreamehome rejects your email/phone or password 3 times in a row, the plugin stops trying to log in and logs an error, so it doesn't keep hitting Dreame's login. Correct the credentials in the plugin settings and restart Homebridge.
 

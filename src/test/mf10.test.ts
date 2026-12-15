@@ -792,8 +792,48 @@ function createPollTestAccessory(fakeClient: DreameCloudClient, unreachableWarnA
       temperatureUnit: 'auto',
     },
   );
-  return { accessory, lines };
+  return { accessory, lines, hapAccessory };
 }
+
+test('Temperature is never faked as 0 °C (32 °F) when the fan has not reported one', async () => {
+  let reading: Record<string, number> | undefined;
+  const fakeClient = {
+    readState: async () => {
+      if (!reading) {
+        throw new Error('Dreame request failed (code=80001): the fan did not respond in time');
+      }
+      return reading;
+    },
+    readKeyTone: async () => undefined,
+  } as unknown as DreameCloudClient;
+  const { accessory, hapAccessory } = createPollTestAccessory(fakeClient);
+  const temperature = hapAccessory.getService(hap.Service.TemperatureSensor)!
+    .getCharacteristic(hap.Characteristic.CurrentTemperature);
+
+  try {
+    // Offline since startup: HomeKit gets "No Response", not 0 °C.
+    await accessory.start();
+    // hap-nodejs turns a thrown HapStatusError into its numeric status.
+    await assert.rejects(temperature.handleGetRequest(), (status: unknown) =>
+      status === hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    assert.equal(temperature.value, 0, 'the characteristic was never updated with a placeholder');
+
+    // First real reading (72 °F in auto mode).
+    reading = { power: MF10_POWER_ON, temperature: 72 };
+    await accessory.start();
+    assert.equal(Number(temperature.value).toFixed(1), '22.2');
+    assert.equal(Number(await temperature.handleGetRequest()).toFixed(1), '22.2');
+
+    // The fan drops offline again: keep showing the last real reading.
+    reading = undefined;
+    await accessory.start();
+    assert.equal(accessory.isReachable(), false);
+    assert.equal(Number(temperature.value).toFixed(1), '22.2');
+    assert.equal(Number(await temperature.handleGetRequest()).toFixed(1), '22.2');
+  } finally {
+    accessory.stop();
+  }
+});
 
 test('A brief outage is logged at debug level only', async () => {
   let failing = true;
